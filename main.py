@@ -3,6 +3,7 @@ from getpass import getpass
 
 from mysql.connector import IntegrityError
 
+import admin
 import auth
 import banking
 from db import get_connection
@@ -49,7 +50,7 @@ def log_in():
         if user["role"] == "customer":
             customer_menu(user)
         else:
-            print("Admin features come in the next step.")
+            admin_menu(user)
     else:
         print(auth.LOGIN_FAILED)
 
@@ -133,6 +134,76 @@ def customer_menu(user):
             break
         if choice not in actions:
             print("Choose 0 to 6.")
+            continue
+        try:
+            actions[choice]()
+        except banking.BankError as error:
+            print(error)
+
+
+def show_all_accounts(user):
+    rows = banking.run(user, "view_accounts", admin.all_accounts)
+    if not rows:
+        print("There are no accounts.")
+    for row in rows:
+        print(f"{row['account_number']}  {row['full_name']}  "
+              f"{row['account_type']}  {row['status']}  {row['balance']:,.2f}")
+
+
+def change_account(user, action):
+    number = input("Account number: ").strip()
+    if action == "close" and input(
+            "Closing is permanent. Type YES: ").strip() != "YES":
+        print("Cancelled.")
+        return
+    banking.run(user, action, admin.change_status, number, action)
+    print("Done.")
+
+
+def change_login(user, locked):
+    username = input("Customer username: ").strip()
+    action = "lock_login" if locked else "unlock_login"
+    banking.run(user, action, admin.set_login_lock, username, locked)
+    print("Done.")
+
+
+def show_logs(user):
+    for row in banking.run(user, "view_logs", admin.recent_logs):
+        result = "ok" if row["success"] else "FAILED"
+        print(f"{row['created_at']:%Y-%m-%d %H:%M}  "
+              f"{row['username'] or '-'}  {row['action']}  {result}  "
+              f"{row['details'] or ''}")
+
+
+def show_reconciliation(user):
+    rows = banking.run(user, "reconcile", admin.reconcile)
+    if not rows:
+        print("All balances match the ledger.")
+    for row in rows:
+        print(f"MISMATCH {row['account_number']}: stored "
+              f"{row['balance']:,.2f}, ledger {row['ledger_total']:,.2f}")
+
+
+def admin_menu(user):
+    actions = {
+        "1": lambda: show_all_accounts(user),
+        "2": lambda: change_account(user, "freeze"),
+        "3": lambda: change_account(user, "unfreeze"),
+        "4": lambda: change_account(user, "close"),
+        "5": lambda: change_login(user, True),
+        "6": lambda: change_login(user, False),
+        "7": lambda: show_logs(user),
+        "8": lambda: show_reconciliation(user),
+    }
+    while True:
+        choice = input(
+            "\n1. All accounts  2. Freeze  3. Unfreeze  4. Close\n"
+            "5. Lock login  6. Unlock login  7. Logs  8. Reconcile  "
+            "0. Log out\nChoose: ").strip()
+        if choice == "0":
+            break
+        if choice not in actions:
+            print("Choose 0 to 8.")
             continue
         try:
             actions[choice]()

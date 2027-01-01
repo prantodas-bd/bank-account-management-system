@@ -32,10 +32,21 @@ def check_limit(amount):
         raise BankError("The limit is 50,000 per withdrawal or transfer.")
 
 
+def require_active(cursor, user):
+    """Refuse a session whose login has been locked since it started."""
+    # FOR SHARE: an admin's lock and this action must take turns.
+    cursor.execute("SELECT status FROM users WHERE user_id = %s FOR SHARE",
+                   (user["user_id"],))
+    row = cursor.fetchone()
+    if row is None or row["status"] != "active":
+        raise BankError("Your login is locked. Contact an admin.")
+
+
 def open_account(conn, user, account_type):
     if account_type not in ("savings", "current"):
         raise BankError("Choose savings or current.")
-    cursor = conn.cursor()
+    cursor = conn.cursor(dictionary=True)
+    require_active(cursor, user)
     for _ in range(5):
         number = str(secrets.randbelow(9_000_000_000) + 1_000_000_000)
         try:
@@ -105,6 +116,7 @@ def record(cursor, user, kind, source, destination, amount):
 
 def deposit(conn, user, number, amount):
     cursor = conn.cursor(dictionary=True)
+    require_active(cursor, user)
     account = lock(cursor, find_id(cursor, number))
     check_owner(account, user)
     if account["balance"] + amount > MAX_BALANCE:
@@ -117,6 +129,7 @@ def deposit(conn, user, number, amount):
 def withdraw(conn, user, number, amount):
     check_limit(amount)
     cursor = conn.cursor(dictionary=True)
+    require_active(cursor, user)
     account = lock(cursor, find_id(cursor, number))  # lock first
     check_owner(account, user)
     if account["balance"] < amount:                  # then check
@@ -129,6 +142,7 @@ def withdraw(conn, user, number, amount):
 def transfer(conn, user, number, to_number, amount):
     check_limit(amount)
     cursor = conn.cursor(dictionary=True)
+    require_active(cursor, user)
     source_id = find_id(cursor, number)
     target_id = find_id(cursor, to_number)
     if source_id is None:
