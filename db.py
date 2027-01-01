@@ -1,6 +1,6 @@
 """One place for all database connections."""
 import os
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 import mysql.connector
@@ -36,7 +36,10 @@ def get_connection():
     try:
         yield conn
     except Exception:
-        conn.rollback()
+        # A dropped connection must not hide the original error.
+        with suppress(mysql.connector.Error):
+            conn.rollback()
         raise
     finally:
-        conn.close()
+        with suppress(mysql.connector.Error):
+            conn.close()
